@@ -2,6 +2,7 @@
 
 YES_LIST=(yes Yes YES y Y)
 WARN_COMMANDS=(delete init install reset rollback uninstall upgrade)
+VALUE_FLAGS=(--burst-limit --color --colour --content-cache --kube-apiserver --kube-as-group --kube-as-user --kube-ca-file --kube-context --kube-tls-server-name --kube-token --kubeconfig -n --namespace --qps --registry-config --repository-cache --repository-config)
 
 in_list() {
   local search="$1"
@@ -12,8 +13,21 @@ in_list() {
   return 1
 }
 
+find_command() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --) return ;;
+      -*) in_list "$1" VALUE_FLAGS[@] && shift ;;
+      *) echo "$1"; return ;;
+    esac
+    shift
+  done
+}
+
 function helm-wrapper {
   local context_array
+  local command
+  command=$(find_command "$@")
   context_array=(${WARN_CONTEXTS//,/ })
 
   if [ -z $KUBE_CONTEXT ]; then
@@ -21,7 +35,7 @@ function helm-wrapper {
     exit 1
   fi
 
-  if $(in_list "$KUBE_CONTEXT" context_array[@]) && $(in_list "$1" WARN_COMMANDS[@]); then
+  if $(in_list "$KUBE_CONTEXT" context_array[@]) && $(in_list "$command" WARN_COMMANDS[@]); then
     cowsay "You are executing in \`$KUBE_CONTEXT\` - continue?"
     read -p 'Confirm: ' confirm
 
@@ -31,7 +45,18 @@ function helm-wrapper {
     fi
   fi
 
-  exec $HELM_EXECUTABLE $@ --kube-context $KUBE_CONTEXT
+  local args=()
+  local inserted=false
+  for arg in "$@"; do
+    if ! $inserted && [[ $arg == -- ]]; then
+      args+=(--kube-context "$KUBE_CONTEXT")
+      inserted=true
+    fi
+    args+=("$arg")
+  done
+  $inserted || args+=(--kube-context "$KUBE_CONTEXT")
+
+  exec $HELM_EXECUTABLE "${args[@]}"
 }
 
-helm-wrapper $@
+helm-wrapper "$@"
